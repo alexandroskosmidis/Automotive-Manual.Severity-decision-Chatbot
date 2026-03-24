@@ -1,0 +1,89 @@
+/* src/components/UserCard/UserCard.module.css */
+.card {
+  background-color: #2a303c;
+  padding: 30px;
+  border-radius: 20px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Κεντράρουμε ΜΟΝΟ το πάνω μέρος (Avatar + Όνομα) */
+.header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.avatar {
+  background-color: #374151;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.avatarIcon {
+  color: #9ca3af;
+}
+
+.name {
+  margin: 0;
+  font-size: 20px;
+  font-weight: bold;
+}
+
+.status {
+  color: #9ca3af;
+  font-size: 12px;
+  letter-spacing: 1px;
+  margin-top: 5px;
+}
+
+/* Διάταξη για τα στοιχεία (Τηλέφωνο κλπ) */
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.detailItem {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+/* Το κουτάκι γύρω από το κάθε εικονίδιο */
+.iconContainer {
+  background-color: rgba(255, 255, 255, 0.05); /* Ένα πολύ απαλό λευκό */
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9ca3af;
+}
+
+.textContainer {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.label {
+  color: #9ca3af;
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+
+.value {
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+}
