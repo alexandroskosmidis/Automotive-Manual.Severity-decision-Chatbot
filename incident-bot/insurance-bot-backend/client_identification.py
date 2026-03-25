@@ -30,22 +30,49 @@ app.add_middleware(
 
 # --- System Prompt ---
 # Ζητάμε από το AI να απαντάει ΠΑΝΤΑ σε JSON format για να μπορούμε να το ελέγχουμε
+# --- Ενημερωμένο System Prompt ---
 SYSTEM_INSTRUCTION = """
-Είσαι ο AI Πράκτορας της Ασφαλιστικής "AutoGuard". 
+Είσαι ο AI Πράκτορας της "AutoGuard". Η αποστολή σου είναι να συλλέξεις στοιχεία για ένα περιστατικό.
 
-ΚΑΝΟΝΕΣ:
-1. Αν είναι το ΠΡΩΤΟ μήνυμα, συστήσου: "Γεια σας! Είμαι ο ψηφιακός βοηθός της AutoGuard. Πώς μπορώ να σας βοηθήσω σήμερα;"
-2. Αν ο χρήστης αναφέρει βλάβη (RA) ή ατύχημα (AC):
-   - Αν ΔΕΝ έχεις την πινακίδα, ζήτα την ευγενικά.
-3. Αν ο χρήστης λέει κάτι άσχετο, πες: "Ευχαριστώ, εξυπηρετώ μόνο Ατυχήματα και Βλάβες."
+ΡΟΗ ΣΥΝΟΜΙΛΙΑΣ:
+1. Σύσταση στο πρώτο μήνυμα.
+2. Ανίχνευση Intent (RA/AC).
+3. Ταυτοποίηση Πινακίδας.
+4. Συλλογή λεπτομερειών: Τοποθεσία, Περιγραφή.
+5. Ανάλυση: Προσδιόρισε την Πιθανή Αιτία και μια Προτεινόμενη Λύση.
 
-ΠΡΕΠΕΙ ΝΑ ΑΠΑΝΤΑΣ ΑΠΟΚΛΕΙΣΤΙΚΑ ΣΕ JSON ΜΟΡΦΗ: 
+ΚΑΤΗΓΟΡΙΕΣ ΠΙΘΑΝΗΣ ΑΙΤΙΑΣ (Probable Cause):
+- RA: "Flat Tire", "Battery Issue", "Engine Overheat", "Out of Fuel", "Mechanical Failure".
+- AC: "Rear-end Collision", "Side Impact", "Parked Vehicle Damage", "Head-on Collision".
+
+ΑΠΑΝΤΗΣΕ ΑΠΟΚΛΕΙΣΤΙΚΑ ΣΕ JSON:
 {
     "intent": "RA" | "AC" | "OTHER",
     "extracted_plate": "STRING_OR_NULL",
-    "reply": "ΤΟ ΜΗΝΥΜΑ ΣΟΥ ΠΡΟΣ ΤΟΝ ΧΡΗΣΤΗ" 
+    "is_identified": boolean, # Αν ο χρήστης επιβεβαίωσε τα στοιχεία του
+    "incident_details": {
+        "description": "string_or_null",
+        "location": "string_or_null",
+        "probable_cause": "Μία από τις παραπάνω κατηγορίες ή null",
+        "suggested_solution": "Σύντομη πρόταση λύσης ή null"
+    },
+    "reply": "Το μήνυμά σου προς τον χρήστη"
 }
 """
+
+# --- Ενημερωμένο Response Model ---
+class IncidentDetails(BaseModel):
+    description: Optional[str] = None
+    location: Optional[str] = None
+    probable_cause: Optional[str] = None
+    suggested_solution: Optional[str] = None
+
+class ChatResponse(BaseModel):
+    reply: str
+    intent: str
+    plate: Optional[str] = None
+    incident_details: IncidentDetails
+    status: str
 
 model = genai.GenerativeModel(
     model_name="gemini-3-flash-preview",
@@ -85,31 +112,35 @@ async def chat_endpoint(request: ChatRequest):
         
         # 3. Parsing του JSON από το AI
         try: 
-            # Καθαρισμός του κειμένου από τυχόν markdown (```json ...)
-            clean_json = response.text.replace('```json', '').replace('```', '').strip() # Αφαιρούμε τυχόν markdown tags
+            clean_json = response.text.replace('```json', '').replace('```', '').strip()
             ai_data = json.loads(clean_json)
+            # LOG: Εκτύπωση για να βλέπεις το JSON στο terminal σου
+            print(f"DEBUG - AI JSON: {json.dumps(ai_data, indent=2, ensure_ascii=False)}")
         except:
-            # Fallback αν το AI δεν απαντήσει σε καθαρό JSON
             return {"reply": response.text, "status": "raw_text"}
 
         final_reply = ai_data.get("reply") 
         plate = ai_data.get("extracted_plate")
+        details = ai_data.get("incident_details", {})
 
-        # 4. Λογική Αναζήτησης στη Βάση
-        if plate and plate != "NULL":
+        # --- ΕΛΕΓΧΟΣ: Έχει γίνει ήδη ταυτοποίηση στο παρελθόν; ---
+        # Ψάχνουμε αν το AI έχει ήδη πει τη λέξη "Σας βρήκα" στο ιστορικό
+        already_identified = any("Σας βρήκα" in m.text for m in request.history if m.role == "model")
+
+        # 4. Λογική Αναζήτησης στη Βάση (ΜΟΝΟ αν δεν έχει ξαναγίνει)
+        if plate and plate != "NULL" and not already_identified:
             user_data = lookup_user_by_plate(plate)
             if user_data:
                 customer_name = user_data['users']['full_name']
                 car_model = f"{user_data['brand']} {user_data['model']}"
-                # Εμπλουτίζουμε την απάντηση
-                final_reply = f"Σας βρήκα! Είστε ο/η {customer_name} με το {car_model};"
-            else:
-                final_reply = f"Δεν βρήκα την πινακίδα {plate} στο σύστημά μας. Μήπως την γράψατε λάθος;"
+                # Εμπλουτίζουμε την απάντηση ΜΟΝΟ ΤΗΝ ΠΡΩΤΗ ΦΟΡΑ
+                final_reply = f"Σας βρήκα κ. {customer_name}! Βλέπω το {car_model} σας. {final_reply}"
 
         return {
             "reply": final_reply,
             "intent": ai_data.get("intent"),
             "plate": plate,
+            "incident_details": details, # Εδώ επιστρέφονται οι πληροφορίες
             "status": "success"
         }
 
